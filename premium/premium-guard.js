@@ -2,14 +2,13 @@
 // 🛡️ PREMIUM GUARD — Email Key Protection
 // =============================================
 // ဒီဖိုင်ကို premium/ Folder ထဲမှာ ထားပါ
-// premium-jft1.html မှ premium-jft20.html အားလုံးက
+// premium-jft1.html မှ premium-jft17.html အားလုံးက
 // ဒီဖိုင်တစ်ခုတည်း ခေါ်ရုံပါပဲ
 // =============================================
 
 (function () {
   'use strict';
 
-  // Firebase Config
   const firebaseConfig = {
     apiKey: "AIzaSyCWiTxC_B_H9GZYhvQc3jdTR_LLsE0gdvA",
     authDomain: "real-jft-premium.firebaseapp.com",
@@ -19,50 +18,38 @@
     appId: "1:439056027697:web:b37a75ccf5da922714c510"
   };
 
-  // Firebase Init (တစ်ခါသာ)
   if (!firebase.apps.length) {
     firebase.initializeApp(firebaseConfig);
   }
   const auth = firebase.auth();
   const db = firebase.firestore();
 
-  // Paths
   const ACCESS_DENIED = 'access-denied.html';
-  const MAIN_PAGE = '../cindex.html';
+  const MAIN_PAGE = '../dindex.html';
 
   let isVerified = false;
 
-  // =============================================
-  // 🎬 Page Load — Body Hide (Flash ရှင်းဖို့)
-  // =============================================
   document.addEventListener('DOMContentLoaded', () => {
     document.body.style.visibility = 'hidden';
   });
 
-  // =============================================
-  // 🔐 AUTH STATE
-  // =============================================
   auth.onAuthStateChanged(async (user) => {
-    // 1. Login မဝင်ရင် → Access Denied
     if (!user) {
       console.warn('⛔ Not logged in');
-      window.location.href = ACCESS_DENIED;
+      window.location.href = MAIN_PAGE;
       return;
     }
 
     try {
-      // 2. Email Key နဲ့ Premium စစ်
       const emailKey = user.email.toLowerCase();
       const doc = await db.collection('premiumUsers').doc(emailKey).get();
 
-      // 3. Premium မရှိရင် → Access Denied
       if (!doc.exists) {
         console.warn('⛔ Not Premium:', emailKey);
         window.location.href = ACCESS_DENIED;
         return;
       }
 
-      // 4. Expiry စစ်
       const data = doc.data();
       const expiry = data.expiryDate?.toDate?.() || new Date(data.expiryDate);
       if (new Date() > expiry) {
@@ -71,14 +58,11 @@
         return;
       }
 
-      // 5. ✅ အားလုံး အောင်မြင်
       isVerified = true;
       console.log('✅ Premium Access Granted:', user.email, '| Expiry:', expiry);
 
-      // Body Show
       document.body.style.visibility = 'visible';
 
-      // Exam Start
       if (typeof initializeExam === 'function') {
         initializeExam();
       }
@@ -89,9 +73,6 @@
     }
   });
 
-  // =============================================
-  // ⏱️ AUTO CHECK — 30 စက္ကန့်တစ်ခါ
-  // =============================================
   setInterval(async () => {
     if (!isVerified || !auth.currentUser) return;
 
@@ -116,9 +97,6 @@
     }
   }, 30000);
 
-  // =============================================
-  // 🔒 Safety Timeout — 5 စက္ကန့်အတွင်း မဖွင့်ရင်
-  // =============================================
   setTimeout(() => {
     if (!isVerified) {
       document.body.style.visibility = 'hidden';
