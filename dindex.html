@@ -16,7 +16,6 @@
             overflow-x: hidden;
         }
 
-        /* Animated background glows */
         body::before {
             content: '';
             position: fixed;
@@ -48,7 +47,6 @@
             box-shadow: 0 25px 60px rgba(0, 0, 0, 0.6);
         }
 
-        /* ============ HEADER ============ */
         .header {
             display: flex;
             justify-content: space-between;
@@ -171,6 +169,12 @@
             background: rgba(255,255,255,0.15);
         }
 
+        #gisBtnWrap {
+            display: inline-flex;
+            align-items: center;
+            min-height: 40px;
+        }
+
         .nav-links {
             display: flex;
             align-items: center;
@@ -215,7 +219,6 @@
             background: rgba(255,215,0,0.1);
         }
 
-        /* ============ STATUS BAR ============ */
         .status-bar {
             background: rgba(255, 255, 255, 0.04);
             border-radius: 16px;
@@ -259,7 +262,6 @@
         }
         .status-expiry strong { color: #ffd700; }
 
-        /* ============ GRID HEADER ============ */
         .grid-header {
             display: flex;
             justify-content: space-between;
@@ -298,7 +300,6 @@
             border: 1px solid rgba(255,255,255,0.05);
         }
 
-        /* ============ EXAM GRID ============ */
         .exam-grid {
             display: grid;
             grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
@@ -443,7 +444,6 @@
             color: rgba(255,255,255,0.25);
         }
 
-        /* ============ FOOTER ============ */
         .footer {
             text-align: center;
             margin-top: 35px;
@@ -454,7 +454,6 @@
             letter-spacing: 0.3px;
         }
 
-        /* ============ RESPONSIVE ============ */
         @media (max-width: 768px) {
             .main-container { padding: 20px 16px 30px; }
             .header { flex-direction: column; align-items: stretch; gap: 12px; }
@@ -486,7 +485,7 @@
 <body>
 
 <div class="main-container">
-    
+
     <!-- HEADER -->
     <div class="header">
         <div class="logo-area">
@@ -504,7 +503,8 @@
                 <span class="user-email" id="userEmail"></span>
                 <span class="premium-badge-header" id="premiumBadgeHeader">⭐ Premium</span>
             </div>
-            <button class="auth-btn" id="authButton">🔑 Google Login</button>
+            <div id="gisBtnWrap"></div>
+            <button class="auth-btn logout" id="logoutButton" style="display:none;">🚪 Logout</button>
         </div>
     </div>
 
@@ -529,13 +529,14 @@
 
 </div>
 
+<script src="https://accounts.google.com/gsi/client" async defer></script>
 <script src="https://www.gstatic.com/firebasejs/9.21.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.21.0/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.21.0/firebase-firestore-compat.js"></script>
 
 <script>
 // =============================================
-// 🔥 FIREBASE CONFIG
+// 🔥 FIREBASE & GIS CONFIG
 // =============================================
 const firebaseConfig = {
     apiKey: "AIzaSyCWiTxC_B_H9GZYhvQc3jdTR_LLsE0gdvA",
@@ -546,10 +547,13 @@ const firebaseConfig = {
     appId: "1:439056027697:web:b37a75ccf5da922714c510"
 };
 
-firebase.initializeApp(firebaseConfig);
+const GOOGLE_CLIENT_ID = "439056027697-3skgp743vifsvrgu2igmoaq6v01l0snv.apps.googleusercontent.com";
+
+if (!firebase.apps.length) {
+    firebase.initializeApp(firebaseConfig);
+}
 const auth = firebase.auth();
 const db = firebase.firestore();
-const provider = new firebase.auth.GoogleAuthProvider();
 
 // =============================================
 // 📌 STATE
@@ -558,11 +562,51 @@ let currentUser = null;
 let isPremium = false;
 let expiryDate = null;
 const TOTAL_EXAMS = 17;
+const ADMIN_EMAIL = 'ooooshine1@gmail.com';
 
 // =============================================
-// 🔐 ADMIN EMAIL
+// 🌐 GOOGLE IDENTITY SERVICES (accounts.google.com)
 // =============================================
-const ADMIN_EMAIL = 'ooooshine1@gmail.com';
+async function handleGoogleCredentialResponse(response) {
+    try {
+        const credential = firebase.auth.GoogleAuthProvider.credential(response.credential);
+        await auth.signInWithCredential(credential);
+    } catch (error) {
+        console.error('GIS signInWithCredential error:', error);
+        alert('Login failed: ' + error.message);
+    }
+}
+
+function initGoogleIdentityServices() {
+    if (!window.google || !window.google.accounts || !window.google.accounts.id) {
+        return false;
+    }
+    window.google.accounts.id.initialize({
+        client_id: GOOGLE_CLIENT_ID,
+        callback: handleGoogleCredentialResponse,
+        auto_select: false
+    });
+    const wrap = document.getElementById('gisBtnWrap');
+    if (wrap && !wrap.dataset.rendered) {
+        window.google.accounts.id.renderButton(wrap, {
+            theme: 'filled_amber',
+            size: 'large',
+            shape: 'pill',
+            text: 'signin_with'
+        });
+        wrap.dataset.rendered = '1';
+    }
+    return true;
+}
+
+window.addEventListener('load', () => {
+    if (!initGoogleIdentityServices()) {
+        const timer = setInterval(() => {
+            if (initGoogleIdentityServices()) clearInterval(timer);
+        }, 200);
+        setTimeout(() => clearInterval(timer), 8000);
+    }
+});
 
 // =============================================
 // 🔐 AUTH STATE
@@ -571,7 +615,6 @@ auth.onAuthStateChanged(async (user) => {
     if (user) {
         currentUser = user;
 
-        // Save user to Firestore
         try {
             await db.collection('users').doc(user.uid).set({
                 email: user.email,
@@ -584,15 +627,13 @@ auth.onAuthStateChanged(async (user) => {
             console.error('User save error:', error);
         }
 
-        // Show admin panel link if admin
         const navAdmin = document.getElementById('navAdmin');
-        if (user.email.toLowerCase() === ADMIN_EMAIL.toLowerCase()) {
+        if (user.email && user.email.toLowerCase() === ADMIN_EMAIL.toLowerCase()) {
             navAdmin.style.display = 'inline-block';
         } else {
             navAdmin.style.display = 'none';
         }
 
-        // Check Premium via Email key
         await checkPremiumStatus(user.email);
         updateUI(user);
     } else {
@@ -609,6 +650,11 @@ auth.onAuthStateChanged(async (user) => {
 // ✅ PREMIUM STATUS CHECK — Email Key
 // =============================================
 async function checkPremiumStatus(email) {
+    if (!email) {
+        isPremium = false;
+        expiryDate = null;
+        return;
+    }
     try {
         const emailKey = email.toLowerCase();
         const doc = await db.collection('premiumUsers').doc(emailKey).get();
@@ -640,7 +686,8 @@ async function checkPremiumStatus(email) {
 // 🎨 UI UPDATE
 // =============================================
 function updateUI(user) {
-    const authBtn = document.getElementById('authButton');
+    const gisWrap = document.getElementById('gisBtnWrap');
+    const logoutBtn = document.getElementById('logoutButton');
     const emailEl = document.getElementById('userEmail');
     const avatarEl = document.getElementById('userAvatar');
     const badgeEl = document.getElementById('premiumBadgeHeader');
@@ -649,11 +696,11 @@ function updateUI(user) {
     const expiryEl = document.getElementById('expiryDate');
 
     if (user) {
-        authBtn.innerHTML = '🚪 Logout';
-        authBtn.className = 'auth-btn logout';
+        if (gisWrap) gisWrap.style.display = 'none';
+        logoutBtn.style.display = 'inline-block';
         emailEl.textContent = user.email;
         emailEl.className = 'user-email show';
-        avatarEl.textContent = user.email.charAt(0).toUpperCase();
+        avatarEl.textContent = (user.email || 'U').charAt(0).toUpperCase();
         avatarEl.className = 'user-avatar show';
 
         if (isPremium && expiryDate) {
@@ -670,8 +717,11 @@ function updateUI(user) {
             expiryEl.innerHTML = '';
         }
     } else {
-        authBtn.innerHTML = '🔑 Google Login';
-        authBtn.className = 'auth-btn';
+        if (gisWrap) {
+            gisWrap.style.display = 'inline-flex';
+            initGoogleIdentityServices();
+        }
+        logoutBtn.style.display = 'none';
         emailEl.className = 'user-email';
         avatarEl.className = 'user-avatar';
         badgeEl.className = 'premium-badge-header';
@@ -683,7 +733,7 @@ function updateUI(user) {
 }
 
 // =============================================
-// 🎯 EXAM GRID RENDER (20 Cards)
+// 🎯 EXAM GRID RENDER (17 Cards)
 // =============================================
 function renderExamGrid() {
     const grid = document.getElementById('examGrid');
@@ -729,18 +779,20 @@ function renderExamGrid() {
         grid.appendChild(card);
     }
 
-    // Update exam count
     document.getElementById('examCount').textContent = TOTAL_EXAMS + ' Exams';
 }
 
 // =============================================
-// 🔄 AUTH BUTTON
+// 🔄 LOGOUT BUTTON
 // =============================================
-document.getElementById('authButton').addEventListener('click', () => {
-    if (currentUser) {
-        auth.signOut();
-    } else {
-        auth.signInWithPopup(provider).catch(error => alert('Login failed: ' + error.message));
+document.getElementById('logoutButton').addEventListener('click', async () => {
+    try {
+        if (window.google && window.google.accounts && window.google.accounts.id) {
+            window.google.accounts.id.disableAutoSelect();
+        }
+        await auth.signOut();
+    } catch (e) {
+        console.error('Logout error:', e);
     }
 });
 
@@ -750,7 +802,7 @@ document.getElementById('authButton').addEventListener('click', () => {
 document.getElementById('navAdmin').addEventListener('click', (e) => {
     e.preventDefault();
     if (currentUser) {
-        if (currentUser.email.toLowerCase() === ADMIN_EMAIL.toLowerCase()) {
+        if (currentUser.email && currentUser.email.toLowerCase() === ADMIN_EMAIL.toLowerCase()) {
             window.location.href = 'admin.html';
         } else {
             alert('⛔ Access denied — you are not an admin.');
