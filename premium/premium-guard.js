@@ -1,18 +1,6 @@
 // =============================================
-// 🛡️ PREMIUM GUARD — Email Key Protection
+// 🛡️ PREMIUM GUARD — Ultra Fast Loading (Auto-Start Exam)
 // =============================================
-// ဒီဖိုင်ကို premium/ Folder ထဲမှာ ထားပါ
-// premium-jft1.html မှ premium-jft17.html အားလုံးက
-// ဒီဖိုင်တစ်ခုတည်း ခေါ်ရုံပါပဲ
-//
-// လုပ်ဆောင်ချက်:
-// - Cache ကို ၇ ရက် သိမ်း (Firestore ကို လုံးဝ မခေါ်)
-// - Expiry ကို cache ထဲက date နဲ့ local စစ်
-// - Cache ကုန်မှ / ပထမဆုံးအကြိမ်မှ Firestore စစ်
-// - Offline ဆို Firestore လုံးဝ မခေါ်
-// - 30s interval / background re-verify မရှိ
-// =============================================
-
 (function () {
   'use strict';
 
@@ -33,15 +21,14 @@
 
   const ACCESS_DENIED = 'access-denied.html';
   const MAIN_PAGE = '../dindex.html';
-
-  // ===== Cache Settings =====
+  
   const CACHE_KEY = 'jft_premium_cache_v1';
-  const CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000; // ✅ ၇ ရက်
-  const VERIFY_TIMEOUT_MS = 8000;                // လိုင်းညံ့အတွက် ၈ စက္ကန့်
+  const CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 Days
+  const VERIFY_TIMEOUT_MS = 8000;
 
   let isVerified = false;
 
-  // ===== Cache Helpers =====
+  // --- Cache Logic ---
   function readCache() {
     try {
       const raw = localStorage.getItem(CACHE_KEY);
@@ -66,7 +53,6 @@
     try { localStorage.removeItem(CACHE_KEY); } catch (e) {}
   }
 
-  // ✅ Cache သက်တမ်း (၇ ရက်) မကုန်သေးရင် true
   function isCacheFresh(cache, userEmail) {
     if (!cache) return false;
     if (cache.email !== userEmail.toLowerCase()) return false;
@@ -74,7 +60,6 @@
     return true;
   }
 
-  // ✅ Premium expiry ကို local စစ် (Firestore မလိုဘူး)
   function isPremiumExpired(cache) {
     if (!cache || !cache.expiry) return true;
     const t = new Date(cache.expiry).getTime();
@@ -82,98 +67,81 @@
     return Date.now() > t;
   }
 
-  // ===== UI Helpers =====
-  function showBody() { document.body.style.visibility = 'visible'; }
-
+  // --- Access & UI Logic ---
   function grantAccess() {
+    if (isVerified) return;
     isVerified = true;
-    showBody();
+    
+    document.body.style.visibility = 'visible'; 
+    
+    // စာမေးပွဲကို ချက်ချင်းစခိုင်းမယ်
     if (typeof initializeExam === 'function') {
-      initializeExam();
+      initializeExam(); 
     }
   }
 
   function redirect(url) { window.location.href = url; }
 
-  // ===== Firestore စစ်ဆေးမှု =====
+  // --- Firestore Check ---
   async function verifyFromFirestore(user) {
     const emailKey = user.email.toLowerCase();
     const doc = await db.collection('premiumUsers').doc(emailKey).get();
-
-    if (!doc.exists) {
-      return { ok: false, reason: 'not-premium', emailKey };
-    }
-
+    if (!doc.exists) return { ok: false, reason: 'not-premium', emailKey };
+    
     const data = doc.data();
     const expiry = data.expiryDate?.toDate?.() || new Date(data.expiryDate);
     if (isNaN(expiry.getTime()) || new Date() > expiry) {
       return { ok: false, reason: 'expired', emailKey, expiry };
     }
-
     return { ok: true, emailKey, expiry };
   }
 
-  // ===== Main Flow =====
+  // --- Main ---
   document.addEventListener('DOMContentLoaded', () => {
     document.body.style.visibility = 'hidden';
   });
 
   auth.onAuthStateChanged(async (user) => {
+    // 🔥 ဒီနေရာမှာ ပြင်ဆင်ထားပါတယ် (Login မဝင်ရင် Access Denied ကို ပို့မယ်)
     if (!user) {
-      console.warn('⛔ Not logged in');
       clearCache();
-      redirect(MAIN_PAGE);
+      redirect(ACCESS_DENIED); 
       return;
     }
 
     const emailKey = user.email.toLowerCase();
     const cache = readCache();
 
-    // ---------- (1) Cache ရှိရင် Firestore လုံးဝ မခေါ်ဘဲ local စစ် ----------
+    // (1) Cache ရှိရင် ချက်ချင်း ဖွင့်မယ်
     if (isCacheFresh(cache, emailKey)) {
-
-      // Expiry ကုန်ပြီလား? (local စစ်)
       if (isPremiumExpired(cache)) {
-        console.warn('⛔ Premium Expired (cached):', emailKey);
         clearCache();
         redirect(ACCESS_DENIED);
         return;
       }
-
-      // Cache valid + expiry မကုန် → ချက်ချင်း access ⚡
-      console.log('⚡ Cache hit (7-day) — Access Granted:', emailKey,
-                  '| Expiry:', cache.expiry);
+      console.log('⚡ Fast Load from Cache');
       grantAccess();
       return;
     }
 
-    // ---------- (2) Cache မရှိ / ကုန်သွားရင် Firestore စစ် ----------
+    // (2) Cache မရှိရင် Firebase ခေါ်မယ်
     try {
       const res = await Promise.race([
         verifyFromFirestore(user),
-        new Promise((_, rej) =>
-          setTimeout(() => rej(new Error('timeout')), VERIFY_TIMEOUT_MS))
+        new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), VERIFY_TIMEOUT_MS))
       ]);
-
       if (!res.ok) {
-        console.warn('⛔ Access denied:', res.reason, emailKey);
         clearCache();
         redirect(ACCESS_DENIED);
         return;
       }
-
       writeCache(res.emailKey, res.expiry.toISOString());
-      console.log('✅ Premium Access Granted (fresh):', user.email,
-                  '| Expiry:', res.expiry);
+      console.log('✅ Fresh Load from Firestore');
       grantAccess();
-
     } catch (error) {
       console.error('Premium check error:', error);
-
-      // Timeout/offline ဖြစ်ရင် cache ရှိသေးရင် + expiry မကုန်ရင် access ပေး
       const fallback = readCache();
       if (isCacheFresh(fallback, emailKey) && !isPremiumExpired(fallback)) {
-        console.warn('⚠️ Firestore timeout — using cached access');
         grantAccess();
       } else {
         clearCache();
@@ -181,12 +149,5 @@
       }
     }
   });
-
-  // ===== Safety: ၅ စက္ကန့်အတွင်း verify မဖြစ်ရင် body ကို ပြန်ဖျောက် =====
-  setTimeout(() => {
-    if (!isVerified) {
-      document.body.style.visibility = 'hidden';
-    }
-  }, 5000);
 
 })();
